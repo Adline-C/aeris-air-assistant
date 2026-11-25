@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --canvas: #F7F9F7;
+    --border: #DCE5E0;
+    --forest: #165B49;
+    --sage-mint: #E3F1EC;
+    --amber-warn: #D97706;
+    --terracotta: #DC2626;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: #111815;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Accessible focus outlines */
+  :focus-visible {
+    outline: 2px solid #165B49;
+    outline-offset: 2px;
+  }
+}
+
+/* Reduced motion preference respect */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Tabular numbers for clean numeric alignments */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
