@@ -4,82 +4,34 @@ import {
   VentilationWindow,
   ActionPlanItem,
   HouseholdProfile,
-  HabitSwap,
   RoutineVerdict,
 } from '../types';
+import { AQI_TIER_PRESETS } from '../data/aqiTiers';
+import { ACTION_PLAN_CATALOG } from '../data/actionPlans';
 
 /**
- * Standard US EPA AQI Severity Breakdowns
+ * Maps a numerical AQI value to standard US EPA severity tier metadata.
+ *
+ * @param aqi - Numerical US EPA Air Quality Index value
+ * @returns Metadata object including label, description, and color tokens
  */
 export function getAQITier(aqi: number): AQITierInfo {
-  if (aqi <= 50) {
-    return {
-      tier: 'good',
-      label: 'Good Air',
-      description: 'Air quality is satisfactory and poses little or no risk.',
-      colorHex: '#165B49',
-      bgHex: '#E3F1EC',
-      borderHex: '#C2E0D4',
-      badgeClass: 'bg-sage-mint text-forest border-[#C2E0D4]',
-    };
-  }
-  if (aqi <= 100) {
-    return {
-      tier: 'moderate',
-      label: 'Moderate',
-      description: 'Acceptable; unusually sensitive people should consider reducing prolonged outdoor exertion.',
-      colorHex: '#D97706',
-      bgHex: '#FEF3C7',
-      borderHex: '#FDE68A',
-      badgeClass: 'bg-amber-bg text-amber-warning border-[#FDE68A]',
-    };
-  }
-  if (aqi <= 150) {
-    return {
-      tier: 'unhealthy_sensitive',
-      label: 'Unhealthy for Sensitive Groups',
-      description: 'Members of sensitive groups may experience health effects. General public is less likely affected.',
-      colorHex: '#EA580C',
-      bgHex: '#FFEDD5',
-      borderHex: '#FED7AA',
-      badgeClass: 'bg-[#FFEDD5] text-[#C2410C] border-[#FED7AA]',
-    };
-  }
-  if (aqi <= 200) {
-    return {
-      tier: 'unhealthy',
-      label: 'Unhealthy',
-      description: 'Some members of the general public may experience health effects; sensitive groups more serious effects.',
-      colorHex: '#DC2626',
-      bgHex: '#FEE2E2',
-      borderHex: '#FECACA',
-      badgeClass: 'bg-terracotta-bg text-terracotta-alert border-[#FECACA]',
-    };
-  }
-  if (aqi <= 300) {
-    return {
-      tier: 'very_unhealthy',
-      label: 'Very Unhealthy',
-      description: 'Health alert: The risk of health effects is increased for everyone in the urban area.',
-      colorHex: '#7F1D1D',
-      bgHex: '#FEE2E2',
-      borderHex: '#F87171',
-      badgeClass: 'bg-[#7F1D1D] text-white border-[#991B1B]',
-    };
-  }
-  return {
-    tier: 'hazardous',
-    label: 'Hazardous (Severe Smog)',
-    description: 'Health warning of emergency conditions: everyone is more likely to be severely affected.',
-    colorHex: '#4C0519',
-    bgHex: '#FFE4E6',
-    borderHex: '#FDA4AF',
-    badgeClass: 'bg-[#4C0519] text-white border-[#881337]',
-  };
+  if (aqi <= 50) return AQI_TIER_PRESETS[0];
+  if (aqi <= 100) return AQI_TIER_PRESETS[1];
+  if (aqi <= 150) return AQI_TIER_PRESETS[2];
+  if (aqi <= 200) return AQI_TIER_PRESETS[3];
+  if (aqi <= 300) return AQI_TIER_PRESETS[4];
+  return AQI_TIER_PRESETS[5];
 }
 
 /**
- * Determine the primary driver among measured pollutants
+ * Evaluates measured pollutant concentrations against safe WHO reference limits to find the primary driver.
+ *
+ * @param pm2_5 - Fine particulate matter concentration in µg/m³
+ * @param pm10 - Coarse particulate matter concentration in µg/m³
+ * @param no2 - Nitrogen dioxide concentration in µg/m³
+ * @param o3 - Ground-level ozone concentration in µg/m³
+ * @returns Object with primary driver pollutant name and explanation
  */
 export function determinePrimaryDriver(
   pm2_5: number,
@@ -87,7 +39,6 @@ export function determinePrimaryDriver(
   no2: number,
   o3: number
 ): { driver: string; reason: string } {
-  // Normalize by standard safe threshold ratio (WHO 24h targets: PM2.5: 15, PM10: 45, NO2: 25, O3: 100 ug/m3)
   const scorePm25 = pm2_5 / 15;
   const scorePm10 = pm10 / 45;
   const scoreNo2 = no2 / 25;
@@ -120,15 +71,19 @@ export function determinePrimaryDriver(
 }
 
 /**
- * Compute optimal 2-hour ventilation window by scanning the next 12 hours of PM2.5 and wind speed.
- * Lower PM2.5 and higher wind dispersion score an open window opportunity.
+ * Computes optimal 2-hour ventilation window by scanning the next 12 hours of PM2.5 and wind dispersion.
+ *
+ * @param hourlyTimes - Array of ISO time strings for upcoming forecast slots
+ * @param hourlyPm25 - Array of PM2.5 values matching hourlyTimes
+ * @param hourlyWind - Array of wind speed values (km/h) matching hourlyTimes
+ * @returns Computed ventilation slot window and advisory verdict
  */
 export function calculateOptimalVentilationWindow(
   hourlyTimes: string[],
   hourlyPm25: number[],
   hourlyWind: number[]
 ): VentilationWindow {
-  if (!hourlyTimes.length || hourlyTimes.length < 2) {
+  if (hourlyTimes.length < 2) {
     return {
       hasSlot: false,
       startTime: '--:--',
@@ -140,7 +95,6 @@ export function calculateOptimalVentilationWindow(
     };
   }
 
-  // Scan up to 12 slots ahead
   const windowCount = Math.min(12, hourlyTimes.length - 1);
   let bestIndex = 0;
   let lowestPenalty = Infinity;
@@ -154,8 +108,6 @@ export function calculateOptimalVentilationWindow(
     const avgPm = (pm1 + pm2) / 2;
     const avgWind = (wind1 + wind2) / 2;
 
-    // Penalty function: PM2.5 heavily penalizes; higher wind (dispersion) offsets moderately
-    // Penalty is higher when PM2.5 is high and wind is stagnant
     const penalty = avgPm - (avgWind * 0.8);
 
     if (penalty < lowestPenalty) {
@@ -164,8 +116,8 @@ export function calculateOptimalVentilationWindow(
     }
   }
 
-  const rawStart = hourlyTimes[bestIndex] || '';
-  const rawEnd = hourlyTimes[bestIndex + 1] || '';
+  const rawStart = hourlyTimes[bestIndex] ?? '';
+  const rawEnd = hourlyTimes[bestIndex + 1] ?? '';
   const startTime = formatSlotTime(rawStart);
   const endTime = formatSlotTime(rawEnd);
 
@@ -205,6 +157,9 @@ export function calculateOptimalVentilationWindow(
   }
 }
 
+/**
+ * Formats ISO or time string to HH:MM format
+ */
 function formatSlotTime(isoOrTime: string): string {
   if (!isoOrTime) return '12:00';
   if (isoOrTime.includes('T')) {
@@ -215,115 +170,20 @@ function formatSlotTime(isoOrTime: string): string {
 }
 
 /**
- * Filter and prioritize Today's Air Action Plan tailored to the Household profile and current AQI
+ * Filters and prioritizes Today's Air Action Plan based on severity tier and household demographics.
+ *
+ * @param severity - Current AQI severity tier
+ * @param household - Current user household profile
+ * @returns Filtered array of tailored ActionPlanItem directives
  */
-export const ACTION_PLAN_CATALOG: ActionPlanItem[] = [
-  {
-    id: 'commute-mask',
-    timing: 'Commute',
-    title: 'Wear Certified N95 / FFP2 Respirator',
-    whatToDo: 'Wear a well-fitted N95/FFP2 mask during street-level transit or cycling.',
-    whenToDo: 'During morning peak transit (07:30 - 09:30) and evening return.',
-    whyItMatters: 'Surgical and cloth masks filter only 20-30% of fine sub-micron soot; N95 seals filter >95%.',
-    whoBenefitsMost: 'Active commuters, children waiting at transit stops, asthma sufferers.',
-    effortCost: 'Low Cost',
-    estimatedImpact: 'Reduces inhaled fine soot by 85-92%',
-    transparentAssumptions: 'Assumes continuous tight facial seal with no beard leakage or valve bypassing.',
-    severityRequired: ['unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-  },
-  {
-    id: 'commute-recirc',
-    timing: 'Commute',
-    title: 'Switch Vehicle AC to Internal Recirculation',
-    whatToDo: 'Press the vehicle cabin recirculation button to block roadside tailpipe ingestion.',
-    whenToDo: 'Prior to merging into stop-and-go traffic corridors or tunnels.',
-    whyItMatters: 'Direct tailpipe exhaust concentrates NO₂ and ultrafine particles up to 10× inside car cabins.',
-    whoBenefitsMost: 'Drivers and passengers in heavy congestion, especially children.',
-    effortCost: 'Zero Cost',
-    estimatedImpact: 'Cuts in-cabin PM2.5 spikes by 60-75%',
-    transparentAssumptions: 'Assumes functional cabin filter; crack windows momentarily if CO2 drowsiness arises on >1hr trips.',
-    severityRequired: ['moderate', 'unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-  },
-  {
-    id: 'morning-aerobic',
-    timing: 'Morning',
-    title: 'Shift Aerobic Cardio Indoors',
-    whatToDo: 'Replace outdoor running or high-intensity biking with indoor bodyweight or gym treadmill exercise.',
-    whenToDo: 'Early morning hours when thermal inversion traps ground emissions.',
-    whyItMatters: 'During heavy exertion, minute lung ventilation increases 5-10× and switches from nasal to oral bypass.',
-    whoBenefitsMost: 'Asthma, COPD, cardiovascular condition individuals, seniors.',
-    effortCost: 'Zero Cost',
-    estimatedImpact: 'Avoids up to 150 µg of deep alveolar particulate deposition per hour',
-    transparentAssumptions: 'Indoor space must have PM2.5 index lower than ambient outdoor index.',
-    severityRequired: ['unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-    requiresSensitivity: true,
-  },
-  {
-    id: 'morning-child-run',
-    timing: 'Morning',
-    title: 'Shield Children on School Drop-off Corridors',
-    whatToDo: 'Walk along tree-lined interior streets rather than congested multi-lane arterials.',
-    whenToDo: '07:45 - 08:45 school commute.',
-    whyItMatters: "Children's breathing zone (0.8m-1.2m) is situated right at vehicle tailpipe discharge height.",
-    whoBenefitsMost: 'Schoolchildren and infants in strollers.',
-    effortCost: 'Zero Cost',
-    estimatedImpact: 'Reduces peak corridor NO₂ exposure by 40-50%',
-    transparentAssumptions: 'Spatial gradient of vehicle exhaust drops steeply beyond 30 meters from highway edge.',
-    severityRequired: ['moderate', 'unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-    requiresChildren: true,
-  },
-  {
-    id: 'home-hepa',
-    timing: 'At Home',
-    title: 'Run Primary HEPA Purifier in Sleeping Zone',
-    whatToDo: 'Position a HEPA purifier in the main bedroom 3 feet away from walls, running at medium-high.',
-    whenToDo: '1 hour prior to sleep and continuously throughout the night.',
-    whyItMatters: 'Humans spend 33% of daily life in the bedroom; nighttime restoration requires clean airways.',
-    whoBenefitsMost: 'All household members, especially seniors and respiratory patients.',
-    effortCost: 'Low Cost',
-    estimatedImpact: 'Maintains bedroom PM2.5 below 10 µg/m³',
-    transparentAssumptions: 'Bedroom windows and door kept shut; purifier CADR matched to room volume.',
-    severityRequired: ['moderate', 'unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-  },
-  {
-    id: 'home-wet-wipe',
-    timing: 'At Home',
-    title: 'Damp Microfiber Dusting over Dry Brooming',
-    whatToDo: 'Replace broom sweeping with damp mopping and wet microfiber cloths on flat surfaces.',
-    whenToDo: 'Late afternoon household cleanup.',
-    whyItMatters: 'Dry sweeping re-suspends settled toxic heavy-metal particulates back into ambient breathing air.',
-    whoBenefitsMost: 'Toddlers playing on floors, pets, allergy sufferers.',
-    effortCost: 'Zero Cost',
-    estimatedImpact: 'Prevents 80% of secondary dust aerosolization',
-    transparentAssumptions: 'Damp cloth traps particles via electrostatic & surface tension forces instead of blowing them.',
-    severityRequired: ['good', 'moderate', 'unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-  },
-  {
-    id: 'home-kitchen-seal',
-    timing: 'At Home',
-    title: 'Isolate Kitchen Zone During High-Heat Cooking',
-    whatToDo: 'Run range hood at maximum, close kitchen doors, and avoid smoking oils or incense.',
-    whenToDo: 'Evening dinner preparation (18:30 - 20:00).',
-    whyItMatters: 'Frying and searing without extraction can spike indoor PM2.5 beyond 300 µg/m³ within 15 minutes.',
-    whoBenefitsMost: 'Entire household, cooks, infants.',
-    effortCost: 'Zero Cost',
-    estimatedImpact: 'Contains 70% of indoor cooking ultrafine spikes',
-    transparentAssumptions: 'Assumes range hood exhausts outdoors or recirculates via intact carbon-grease filter.',
-    severityRequired: ['good', 'moderate', 'unhealthy_sensitive', 'unhealthy', 'very_unhealthy', 'hazardous'],
-  },
-];
-
 export function generateTodayActionPlan(
   severity: AQISeverity,
   household: HouseholdProfile
 ): ActionPlanItem[] {
   return ACTION_PLAN_CATALOG.filter((item) => {
-    // Check if the current severity is in the item's trigger list
     if (!item.severityRequired.includes(severity)) {
       return false;
     }
-
-    // Household specific filtering
     if (item.requiresChildren && !household.hasChildren) {
       return false;
     }
@@ -333,67 +193,18 @@ export function generateTodayActionPlan(
     if (item.requiresSensitivity && !household.hasRespiratorySensitivity && severity !== 'hazardous') {
       return false;
     }
-
     return true;
   });
 }
 
 /**
- * Habit Swaps Simulator Data & Calculations
- */
-export const HABIT_SWAPS_DATA: HabitSwap[] = [
-  {
-    id: 'commute-transit',
-    category: 'Commute',
-    baselineTitle: 'Solo Combustion Car (15 km Daily)',
-    swapTitle: 'Metro Transit or Hybrid Carpool',
-    baselineDescription: 'Individual vehicle commuting in stop-and-go congestion.',
-    swapDescription: 'Taking electric metro, bus rapid transit, or 3-person rideshare.',
-    pm25ReductionPercent: 82,
-    co2ReductionKgPerMonth: 68,
-    assumptions: 'Based on average Euro-4/5 1.6L petrol sedan consuming 8L/100km over 22 workdays vs grid-powered light rail.',
-    limitations: 'Calculations do not include upstream subway infrastructure construction amortization.',
-  },
-  {
-    id: 'scent-diffuser',
-    category: 'Indoor Air',
-    baselineTitle: 'Traditional Incense / Agarbatti Burning',
-    swapTitle: 'Ultrasonic Diffuser or Plain Citrus Peel Simmer',
-    baselineDescription: 'Burning 2 aromatic incense sticks daily in closed living spaces.',
-    swapDescription: 'Ultrasonic water diffusion or natural fresh air circulation.',
-    pm25ReductionPercent: 94,
-    co2ReductionKgPerMonth: 3,
-    assumptions: '1 incense stick emits ~45 mg of PM2.5, carbon monoxide, and benzene compounds into enclosed ~50m³ rooms.',
-    limitations: 'Essential oils may still emit terpenes that react with ambient ozone if overused.',
-  },
-  {
-    id: 'clean-damp',
-    category: 'Cleaning',
-    baselineTitle: 'Dry Broom Sweeping & Feather Dusting',
-    swapTitle: 'Damp Mopping & Microfiber Wiping',
-    baselineDescription: 'Aggressive broom sweeping that flings settled floor soot into the air.',
-    swapDescription: 'Wet cloth wipe-down capturing PM2.5 and lead dust into rinse water.',
-    pm25ReductionPercent: 78,
-    co2ReductionKgPerMonth: 0,
-    assumptions: 'Settled urban dust resuspends at 40-70 µg/m³ during dry broom agitation and lingers airborne for 45 minutes.',
-    limitations: 'Requires laundering reusable microfiber rags.',
-  },
-  {
-    id: 'idle-off',
-    category: 'Vehicle',
-    baselineTitle: 'Extended Vehicle Idling (Pickup / AC)',
-    swapTitle: 'Immediate Engine Cutoff While Waiting',
-    baselineDescription: 'Keeping car engine idling for 15 minutes at school gates or curbside.',
-    swapDescription: 'Turning off engine; parking in shade with windows cracked.',
-    pm25ReductionPercent: 65,
-    co2ReductionKgPerMonth: 21,
-    assumptions: 'Idling 15 minutes daily consumes ~0.4L fuel with incomplete combustion causing disproportionate soot plumes.',
-    limitations: 'Modern starter motors handle start/stop cycles with negligible starter wear.',
-  },
-];
-
-/**
- * Routine Builder Risk Evaluator
+ * Evaluates exposure risk score and recommendation for a planned routine activity.
+ *
+ * @param activityCategory - Routine activity category
+ * @param _aqi - Ambient AQI index
+ * @param pm25 - Ambient PM2.5 in µg/m³
+ * @param household - Household demographic vulnerabilities
+ * @returns Object containing risk status, score, recommendation, and alternative swap
  */
 export function evaluateRoutineRisk(
   activityCategory: 'outdoor' | 'indoor' | 'commute' | 'exercise',
@@ -403,16 +214,13 @@ export function evaluateRoutineRisk(
 ): RoutineVerdict {
   let riskScore = 0;
 
-  // Base score from PM2.5
   riskScore += Math.min(60, pm25 * 0.8);
 
-  // Activity multipliers
   if (activityCategory === 'exercise') riskScore *= 1.4;
   if (activityCategory === 'outdoor') riskScore *= 1.2;
   if (activityCategory === 'commute') riskScore *= 1.0;
   if (activityCategory === 'indoor') riskScore *= 0.35;
 
-  // Household vulnerability weighting
   if (household.hasRespiratorySensitivity) riskScore *= 1.35;
   if (household.hasChildren || household.hasSeniors) riskScore *= 1.2;
 

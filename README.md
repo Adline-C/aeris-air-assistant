@@ -1,48 +1,71 @@
 # Aeris | Urban Air Quality & Daily Routine Assistant
 
-Aeris is a production-grade Urban Air Quality & Daily Routine Assistant built with **React 18**, **TypeScript (Strict Mode)**, **Vite**, **Tailwind CSS**, **Vercel Serverless Functions (`/api`)**, and **Vitest**.
+Aeris is a production-grade Urban Air Quality & Daily Routine Assistant engineered with **React 18**, **TypeScript (Strict Mode)**, **Vite**, **Tailwind CSS**, **Vercel Serverless Functions (`/api`)**, and **Vitest**.
 
-Aeris operates with **zero database** and **zero user tracking**; user settings, household profiles, and atmospheric API telemetry caches are saved directly to `localStorage` with a 30-minute time-to-live (TTL).
+Aeris operates with **zero database** and **zero user tracking**; user settings, household vulnerability profiles, and atmospheric API telemetry caches are saved directly to `localStorage` with a 30-minute time-to-live (TTL).
 
 ---
 
-## 1. Architectural Architecture & Directory Structure
+## 1. Directory Structure & Architecture
+
+All application view and component files strictly observe single-responsibility modularization, keeping component implementations **under 140 lines of code** with reusable subcomponents and typed domain data presets:
 
 ```
 ├── api/
-│   └── advisor.ts             # Vercel Serverless Function (Gemini 2.5 Flash, rate-limiting, CORS, input sanitization)
+│   ├── advisor.ts             # Vercel Serverless Function (Gemini 2.5 Flash, rate limiting, CORS, input sanitization)
+│   └── advisor.test.ts        # Vitest suite covering payload validation, rate-limiting (429), and mock Gemini SDK
 ├── src/
-│   ├── components/            # Modular UI components (<150 lines each)
-│   │   ├── AIAdvisorView.tsx  # Grounded chat with active live atmospheric context
-│   │   ├── ActionPlanSection.tsx # Filterable Today's Air Action Plan cards
-│   │   ├── AirSnapshotCard.tsx   # Live AQI score, pollutant progress bars, 12h ventilation SVG
-│   │   ├── DailyPlanView.tsx     # Morning/Afternoon/Evening routine risk evaluator
-│   │   ├── DashboardView.tsx     # Unified app overview
-│   │   ├── HouseholdModal.tsx    # Location search & household sensitivity dialog
-│   │   ├── ImpactView.tsx        # Cleaner Choices Impact Simulator with methodology disclosure
-│   │   ├── IndoorGuideView.tsx   # Room-by-room sanctuary protocols
-│   │   ├── LandingHero.tsx       # Bold editorial hero with variable hover typography
-│   │   ├── Navbar.tsx            # Sticky single-row navigation with live status pill
-│   │   └── QuickAiBar.tsx        # Fast-starter chip questions for Gemini Advisor
+│   ├── components/            # Single-responsibility components (all under 140 lines)
+│   │   ├── ActionPlanSection.tsx   # Filterable Today's Air Action Plan cards
+│   │   ├── ActiveGroundingBanner.tsx # Live context strip for AI Advisor
+│   │   ├── AIAdvisorView.tsx       # Grounded chat with active atmospheric context
+│   │   ├── AirSnapshotCard.tsx     # Live AQI telemetry, WHO comparison bars, 12h ventilation SVG
+│   │   ├── ChatInputBar.tsx        # Message input with validation and keyboard submit
+│   │   ├── ChatMessageItem.tsx     # Message bubble component for user and advisor
+│   │   ├── CitySearchForm.tsx      # Open-Meteo geocoding search input and results dropdown
+│   │   ├── DailyPlanView.tsx       # Morning, Afternoon, Evening routine schedule builder
+│   │   ├── DashboardView.tsx       # Primary high-level dashboard orchestrator
+│   │   ├── DashboardView.test.tsx  # React Testing Library unit tests for Dashboard UI & state
+│   │   ├── HabitSwapCard.tsx       # Interactive comparison card with SVG/CSS reduction meters
+│   │   ├── HouseholdModal.tsx      # Location and household vulnerability modal dialog
+│   │   ├── HouseholdPreferencesForm.tsx # Demographic and health sensitivity checkboxes
+│   │   ├── ImpactView.tsx          # Cleaner Choices Impact Simulator with methodology disclosure
+│   │   ├── IndoorGuideView.tsx     # Room-by-room sanctuary guidelines
+│   │   ├── LandingHero.tsx         # Bold editorial hero with variable hover typography
+│   │   ├── MetricHeroScore.tsx     # AQI score badge and meteorological metric strip
+│   │   ├── Navbar.tsx              # Sticky single-row navigation with live status pill
+│   │   ├── PollutantBar.tsx        # Normalized progress bars comparing against WHO targets
+│   │   ├── QuickAiBar.tsx          # Starter query chip shortcuts for Gemini Advisor
+│   │   ├── RoomTipCard.tsx         # Free habit vs low-cost upgrade indoor card
+│   │   ├── RoutineSlotCard.tsx     # Time slot card with risk score badge and swap suggestions
+│   │   └── VentilationTimeline.tsx # Custom SVG hourly particulate and dispersion chart
 │   ├── context/
-│   │   └── AppContext.tsx        # Global state for profile, air telemetry, and views
+│   │   └── AppContext.tsx          # Global context for household profile, air telemetry, and modal state
+│   ├── data/                      # Extracted static domain presets
+│   │   ├── actionPlans.ts          # Action plan catalog and demographic triggers
+│   │   ├── aqiTiers.ts             # US EPA AQI tier color tokens, boundaries, and descriptions
+│   │   ├── habitSwaps.ts           # Baseline vs. low-emission comparative formulas & caveats
+│   │   ├── roomGuides.ts           # Room-by-room free habits vs. low-cost upgrades
+│   │   └── routinePresets.ts       # Routine schedule templates and AI starter prompts
 │   ├── services/
-│   │   ├── openMeteo.ts          # Open-Meteo Geocoding, Air Quality, & Weather API client
-│   │   └── openMeteo.test.ts     # Vitest unit test suite for Open-Meteo caching and failure states
+│   │   ├── openMeteo.ts            # Open-Meteo Geocoding, Air Quality, and Weather API client
+│   │   └── openMeteo.test.ts       # Vitest tests for Open-Meteo caching and failure states
 │   ├── types/
-│   │   └── index.ts              # Strict TypeScript interfaces and domain models
+│   │   └── index.ts                # Strict TypeScript interfaces and domain models with JSDoc
 │   ├── utils/
-│   │   ├── airCalculations.ts    # Deterministic pure calculation engine
-│   │   └── airCalculations.test.ts # Vitest unit tests for calculations, tiers, and edge cases
-│   ├── App.tsx                   # Main app shell with lazy-loading & code-splitting
-│   ├── index.css                 # Warm alabaster palette & accessible typography styles
-│   └── main.tsx                  # React 18 bootstrap
-├── index.html                    # Barlow Condensed & Plus Jakarta Sans typography
-├── package.json
-├── tailwind.config.js            # Editorial design tokens
-├── tsconfig.json                 # TypeScript strict mode
-├── vite.config.ts
-└── vitest.config.ts              # Vitest runner configuration
+│   │   ├── airCalculations.ts      # Pure deterministic calculation engine with JSDoc
+│   │   └── airCalculations.test.ts # Vitest tests covering AQI thresholds, ventilation, and routine risk
+│   ├── App.tsx                     # Main application shell with code-splitting via React.lazy
+│   ├── index.css                   # Tailwind base styles and reduced-motion media query handling
+│   ├── main.tsx                    # React 18 bootstrap
+│   └── setupTests.ts               # Testing library setup
+├── eslint.config.js                # ESLint 9 configuration with strict TypeScript and React Hooks rules
+├── index.html                      # Editorial typography imports (Barlow Condensed & Plus Jakarta Sans)
+├── package.json                    # Scripts for lint, typecheck, test, and build
+├── tailwind.config.js              # Custom color palette tokens
+├── tsconfig.json                   # Strict TypeScript compiler options
+├── vite.config.ts                  # Vite build configuration
+└── vitest.config.ts                # Vitest configuration with jsdom test environment
 ```
 
 ---
@@ -74,9 +97,9 @@ Aeris adheres to a warm, editorial design aesthetic:
 ### B. Optimal 2-Hour Ventilation Window Algorithm
 Scans the next 12 hours of hourly $PM_{2.5}$ ($\mu g/m^3$) and wind speed $v_{wind}$ ($km/h$):
 $$\text{Penalty} = \overline{PM_{2.5}} - (0.8 \times \overline{v_{wind}})$$
-- **$\overline{PM_{2.5}} \le 25\ \mu g/m^3$**: *Optimal Cross-Ventilation* — Open opposing windows.
-- **$25 < \overline{PM_{2.5}} \le 45\ \mu g/m^3$**: *Brief Air Exchange Feasible* — Limit window opening to 15-20 min followed by high-speed air purifier recirculation.
-- **$\overline{PM_{2.5}} > 45\ \mu g/m^3$**: *Windows Closed Recommended* — Keep windows sealed and operate mechanical HEPA filters.
+- **$\overline{PM_{2.5}} \le 25\ \mu g/m^3$**: *Optimal Cross-Ventilation* — Open opposing windows for full air exchange.
+- **$25 < \overline{PM_{2.5}} \le 45\ \mu g/m^3$**: *Brief Air Exchange Feasible* — Limit window cracking to 15-20 minutes followed by high-speed HEPA recirculation.
+- **$\overline{PM_{2.5}} > 45\ \mu g/m^3$**: *Windows Closed Recommended* — Maintain closed seals and rely on mechanical filtration.
 
 ### C. Cleaner Choices Impact Simulator Formula
 - **Transit Commute**: Replaces single-occupancy gasoline car ($160\text{g CO}_2/\text{km}$ over $15\text{km}$ roundtrip) with grid-powered mass transit, yielding **82% inhaled particulate reduction** and **$68\text{kg CO}_2$ monthly reduction**.
@@ -105,14 +128,17 @@ $$\text{Penalty} = \overline{PM_{2.5}} - (0.8 \times \overline{v_{wind}})$$
 
 ---
 
-## 6. Development & Testing Commands
+## 6. Verification & Quality Commands
 
 ```bash
-# Run development server
-npm run dev
+# Run full Vitest suite (36 passing tests)
+npm test -- --run
 
-# Run Vitest unit tests
-npm test
+# Run TypeScript strict type verification
+npm run typecheck
+
+# Run ESLint check
+npm run lint
 
 # Build for production
 npm run build

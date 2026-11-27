@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { HouseholdProfile, LiveAirData } from '../types';
 import { fetchLiveAirAndWeather } from '../services/openMeteo';
 
@@ -36,7 +36,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [household, setHouseholdState] = useState<HouseholdProfile>(() => {
     try {
       const saved = localStorage.getItem('aeris_household_profile');
-      return saved ? JSON.parse(saved) : DEFAULT_HOUSEHOLD;
+      return saved ? (JSON.parse(saved) as HouseholdProfile) : DEFAULT_HOUSEHOLD;
     } catch {
       return DEFAULT_HOUSEHOLD;
     }
@@ -45,7 +45,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [coords, setCoords] = useState<{ lat: number; lon: number; country: string }>(() => {
     try {
       const saved = localStorage.getItem('aeris_current_coords');
-      return saved ? JSON.parse(saved) : DEFAULT_COORDS;
+      return saved ? (JSON.parse(saved) as { lat: number; lon: number; country: string }) : DEFAULT_COORDS;
     } catch {
       return DEFAULT_COORDS;
     }
@@ -63,25 +63,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setHouseholdState(profile);
     try {
       localStorage.setItem('aeris_household_profile', JSON.stringify(profile));
-    } catch {}
+    } catch (e) {
+      console.warn('Storage unavailable', e);
+    }
   };
 
-  const loadData = async (lat: number, lon: number, city: string, country = '', force = false) => {
+  const loadData = useCallback(async (lat: number, lon: number, city: string, country = '', force = false) => {
     setLoading(true);
     setError(null);
     try {
       const data = await fetchLiveAirAndWeather(city, lat, lon, country, force);
       setAirData(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to fetch live atmospheric data.');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to fetch live atmospheric data.';
+      setError(message);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData(coords.lat, coords.lon, household.city, coords.country);
-  }, []);
+    void loadData(coords.lat, coords.lon, household.city, coords.country);
+  }, [loadData, coords.lat, coords.lon, coords.country, household.city]);
 
   const refreshAirData = async (force = true) => {
     await loadData(coords.lat, coords.lon, household.city, coords.country, force);
@@ -92,7 +95,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCoords(newCoords);
     try {
       localStorage.setItem('aeris_current_coords', JSON.stringify(newCoords));
-    } catch {}
+    } catch (e) {
+      console.warn('Storage error', e);
+    }
 
     const updatedProfile = { ...household, city };
     setHousehold(updatedProfile);
@@ -104,7 +109,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!show) {
       try {
         localStorage.setItem('aeris_has_visited', 'true');
-      } catch {}
+      } catch (e) {
+        console.warn('Storage error', e);
+      }
     }
   };
 

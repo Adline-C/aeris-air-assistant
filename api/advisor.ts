@@ -1,11 +1,16 @@
 import { GoogleGenAI } from '@google/genai';
 
-// In-memory per-IP sliding rate limiter
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 10;
+/**
+ * In-memory sliding window rate limiter tracking IP request frequencies
+ */
+export const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+export const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
+export const MAX_REQUESTS_PER_WINDOW = 10;
 
-interface LiveContextPayload {
+/**
+ * Expected request payload structure
+ */
+export interface LiveContextPayload {
   city: string;
   aqi: number;
   pm2_5: number;
@@ -19,7 +24,63 @@ interface LiveContextPayload {
   userQuery: string;
 }
 
-export default async function handler(req: any, res: any) {
+export interface ApiRequest {
+  method?: string;
+  headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+  body?: string | LiveContextPayload;
+}
+
+export interface ApiResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: unknown;
+  setHeader(name: string, value: string): void;
+  status(code: number): ApiResponse;
+  json(data: unknown): ApiResponse;
+  end(): void;
+}
+
+/**
+ * Creates a mock or standardized API response helper
+ */
+export function createResponseHelper(res: {
+  setHeader?: (name: string, value: string) => void;
+  status?: (code: number) => unknown;
+  json?: (data: unknown) => unknown;
+  end?: () => void;
+}): ApiResponse {
+  const customRes: ApiResponse = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(name: string, value: string) {
+      customRes.headers[name] = value;
+      if (res.setHeader) res.setHeader(name, value);
+    },
+    status(code: number) {
+      customRes.statusCode = code;
+      if (res.status) res.status(code);
+      return customRes;
+    },
+    json(data: unknown) {
+      customRes.body = data;
+      if (res.json) res.json(data);
+      return customRes;
+    },
+    end() {
+      if (res.end) res.end();
+    },
+  };
+  return customRes;
+}
+
+/**
+ * Vercel Serverless Function Handler for Gemini AI Advisor
+ */
+export default async function handler(req: ApiRequest, rawRes: unknown): Promise<void> {
+  const res = createResponseHelper(rawRes as Parameters<typeof createResponseHelper>[0]);
+
   // CORS Headers
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -40,8 +101,13 @@ export default async function handler(req: any, res: any) {
   }
 
   // Rate Limiting by IP
+  const forwardedHeader = req.headers['x-forwarded-for'];
   const clientIp =
-    req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+    (typeof forwardedHeader === 'string'
+      ? forwardedHeader.split(',')[0].trim()
+      : Array.isArray(forwardedHeader)
+      ? forwardedHeader[0].trim()
+      : undefined) ||
     req.socket?.remoteAddress ||
     'unknown-ip';
 
@@ -64,9 +130,9 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const body: LiveContextPayload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const body: LiveContextPayload =
+      typeof req.body === 'string' ? (JSON.parse(req.body) as LiveContextPayload) : (req.body as LiveContextPayload);
 
-    // Strict schema & string length validation
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Invalid payload: body must be an object' });
       return;
@@ -74,6 +140,7 @@ export default async function handler(req: any, res: any) {
 
     const { city, aqi, pm2_5, windSpeed, household, userQuery } = body;
 
+    // Strict validation
     if (!userQuery || typeof userQuery !== 'string' || userQuery.trim().length === 0) {
       res.status(400).json({ error: 'userQuery is required' });
       return;
@@ -84,14 +151,18 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
+    if (typeof aqi !== 'number' || !Number.isFinite(aqi)) {
+      res.status(400).json({ error: 'Valid numerical AQI context is required' });
+      return;
+    }
+
     const sanitizedCity = String(city || 'Unknown City').slice(0, 80);
-    const validatedAqi = Number.isFinite(aqi) ? Math.round(aqi) : 50;
+    const validatedAqi = Math.round(aqi);
     const validatedPm25 = Number.isFinite(pm2_5) ? Math.round(pm2_5) : 15;
     const validatedWind = Number.isFinite(windSpeed) ? Math.round(windSpeed) : 5;
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      // Deterministic graceful fallback if server API key is not configured
       const fallbackResponse = `**Live Urban Advisory for ${sanitizedCity} (AQI ${validatedAqi}, PM2.5 ${validatedPm25} µg/m³):**
 
 • **Immediate Exposure Protection**: With current particulate concentrations, ensure windows remain closed during peak morning traffic.
@@ -135,11 +206,11 @@ GUIDELINES:
     const advice = response.text || 'Unable to generate tailored advice at this time.';
 
     res.status(200).json({ advice, source: 'gemini-2.5-flash' });
-  } catch (error: any) {
-    console.error('AI Advisor error:', error);
+  } catch (error: unknown) {
+    const errorMsg = error instanceof Error ? error.message : 'Unknown server error';
     res.status(500).json({
       error: 'An unexpected error occurred while communicating with the atmospheric advisor.',
-      details: error.message,
+      details: errorMsg,
     });
   }
 }

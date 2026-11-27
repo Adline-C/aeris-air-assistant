@@ -8,12 +8,55 @@ interface CacheEnvelope {
   data: LiveAirData;
 }
 
+interface RawGeocodingItem {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  country?: string;
+  admin1?: string;
+  timezone?: string;
+}
+
+interface RawGeocodingResponse {
+  results?: RawGeocodingItem[];
+}
+
+interface RawAirQualityResponse {
+  current?: {
+    us_aqi?: number | null;
+    pm2_5?: number | null;
+    pm10?: number | null;
+    nitrogen_dioxide?: number | null;
+    ozone?: number | null;
+  };
+  hourly?: {
+    time?: string[];
+    us_aqi?: (number | null)[];
+    pm2_5?: (number | null)[];
+  };
+}
+
+interface RawWeatherResponse {
+  current?: {
+    temperature_2m?: number | null;
+    relative_humidity_2m?: number | null;
+    wind_speed_10m?: number | null;
+  };
+  hourly?: {
+    wind_speed_10m?: (number | null)[];
+  };
+}
+
 /**
- * Searches for a city's latitude and longitude via Open-Meteo Geocoding API
+ * Searches for geographical locations via Open-Meteo Geocoding API.
+ *
+ * @param query - City or locality search string
+ * @returns Array of matched geocoding candidate coordinates
  */
 export async function searchCity(query: string): Promise<GeocodingResult[]> {
   const trimmed = query.trim();
-  if (!trimmed || trimmed.length < 2) return [];
+  if (trimmed.length < 2) return [];
 
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
     trimmed
@@ -24,24 +67,31 @@ export async function searchCity(query: string): Promise<GeocodingResult[]> {
     throw new Error(`Geocoding failed with status ${response.status}`);
   }
 
-  const data = await response.json();
+  const data = (await response.json()) as RawGeocodingResponse;
   if (!data.results || !Array.isArray(data.results)) {
     return [];
   }
 
-  return data.results.map((r: any) => ({
+  return data.results.map((r) => ({
     id: r.id,
     name: r.name,
     latitude: r.latitude,
     longitude: r.longitude,
-    country: r.country || '',
+    country: r.country ?? '',
     admin1: r.admin1,
     timezone: r.timezone,
   }));
 }
 
 /**
- * Fetch live and hourly air quality and weather from Open-Meteo with 30-min localStorage cache
+ * Fetches real-time and forecast air quality and weather telemetry with localStorage 30-min TTL caching.
+ *
+ * @param city - City name
+ * @param lat - Latitude
+ * @param lon - Longitude
+ * @param country - Optional country name
+ * @param forceRefresh - Force bypass of cache
+ * @returns Normalized live air and weather data
  */
 export async function fetchLiveAirAndWeather(
   city: string,
@@ -59,10 +109,7 @@ export async function fetchLiveAirAndWeather(
     }
   }
 
-  // Open-Meteo Air Quality endpoint
   const airQualityUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone&hourly=pm2_5,pm10,nitrogen_dioxide,ozone,us_aqi&timezone=auto&forecast_days=2`;
-
-  // Open-Meteo Weather endpoint
   const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto&forecast_days=2`;
 
   const [airRes, weatherRes] = await Promise.all([
@@ -77,19 +124,18 @@ export async function fetchLiveAirAndWeather(
     throw new Error(`Open-Meteo Weather API error (${weatherRes.status})`);
   }
 
-  const airJson = await airRes.json();
-  const weatherJson = await weatherRes.json();
+  const airJson = (await airRes.json()) as RawAirQualityResponse;
+  const weatherJson = (await weatherRes.json()) as RawWeatherResponse;
 
-  const currentAir = airJson.current || {};
-  const currentWeather = weatherJson.current || {};
+  const currentAir = airJson.current ?? {};
+  const currentWeather = weatherJson.current ?? {};
 
-  const hourlyAirTimes: string[] = airJson.hourly?.time || [];
-  const hourlyAqi: number[] = (airJson.hourly?.us_aqi || []).map((v: any) => v ?? 0);
-  const hourlyPm25: number[] = (airJson.hourly?.pm2_5 || []).map((v: any) => v ?? 0);
-  const hourlyWind: number[] = (weatherJson.hourly?.wind_speed_10m || []).map((v: any) => v ?? 0);
+  const hourlyAirTimes: string[] = airJson.hourly?.time ?? [];
+  const hourlyAqi: number[] = (airJson.hourly?.us_aqi ?? []).map((v) => v ?? 0);
+  const hourlyPm25: number[] = (airJson.hourly?.pm2_5 ?? []).map((v) => v ?? 0);
+  const hourlyWind: number[] = (weatherJson.hourly?.wind_speed_10m ?? []).map((v) => v ?? 0);
 
-  // Synchronize hourly time slices starting from current hour
-  const nowIso = new Date().toISOString().slice(0, 13); // "YYYY-MM-DDTHH"
+  const nowIso = new Date().toISOString().slice(0, 13);
   let startIndex = hourlyAirTimes.findIndex((t) => t.startsWith(nowIso));
   if (startIndex === -1) startIndex = 0;
 
@@ -115,10 +161,10 @@ export async function fetchLiveAirAndWeather(
       windSpeed: Math.round(currentWeather.wind_speed_10m ?? 8),
     },
     hourly: {
-      time: slicedTimes.length ? slicedTimes : ['12:00', '13:00', '14:00', '15:00'],
-      aqi: slicedAqi.length ? slicedAqi : [45, 50, 52, 48],
-      pm2_5: slicedPm25.length ? slicedPm25 : [12, 14, 15, 13],
-      windSpeed: slicedWind.length ? slicedWind : [8, 9, 10, 8],
+      time: slicedTimes.length > 0 ? slicedTimes : ['12:00', '13:00', '14:00', '15:00'],
+      aqi: slicedAqi.length > 0 ? slicedAqi : [45, 50, 52, 48],
+      pm2_5: slicedPm25.length > 0 ? slicedPm25 : [12, 14, 15, 13],
+      windSpeed: slicedWind.length > 0 ? slicedWind : [8, 9, 10, 8],
     },
   };
 
@@ -126,11 +172,14 @@ export async function fetchLiveAirAndWeather(
   return result;
 }
 
+/**
+ * Retrieves valid cached telemetry from localStorage if within TTL
+ */
 function getFromCache(key: string): LiveAirData | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const envelope: CacheEnvelope = JSON.parse(raw);
+    const envelope = JSON.parse(raw) as CacheEnvelope;
     const now = Date.now();
     if (now - envelope.timestamp < CACHE_TTL_MS) {
       return envelope.data;
@@ -142,6 +191,9 @@ function getFromCache(key: string): LiveAirData | null {
   }
 }
 
+/**
+ * Safely persists telemetry payload to localStorage
+ */
 function saveToCache(key: string, data: LiveAirData): void {
   try {
     const envelope: CacheEnvelope = {
@@ -150,6 +202,6 @@ function saveToCache(key: string, data: LiveAirData): void {
     };
     localStorage.setItem(key, JSON.stringify(envelope));
   } catch {
-    // If quota exceeded or storage unavailable, fail quietly
+    // Fail quietly if storage quota exceeded
   }
 }

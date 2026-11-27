@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { searchCity } from '../services/openMeteo';
 import { GeocodingResult, CommuteMode } from '../types';
-import { X, Search, Check, AlertCircle } from 'lucide-react';
+import { CitySearchForm } from './CitySearchForm';
+import { HouseholdPreferencesForm } from './HouseholdPreferencesForm';
+import { X, Check } from 'lucide-react';
 
 export const HouseholdModal: React.FC = () => {
   const { household, setHousehold, updateCity, isProfileModalOpen, setIsProfileModalOpen } = useApp();
@@ -62,7 +64,6 @@ export const HouseholdModal: React.FC = () => {
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in"
     >
       <div className="bg-white rounded-xl border border-border shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
         <div className="p-5 border-b border-border flex items-center justify-between bg-canvas">
           <div>
             <h2 id="modal-title" className="font-display font-bold text-2xl tracking-tight text-forest-dark uppercase">
@@ -81,140 +82,28 @@ export const HouseholdModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6">
-          {/* City Selection */}
-          <div>
-            <label className="block text-xs font-bold text-forest uppercase tracking-wider mb-2">
-              City / Urban Region
-            </label>
-            <form onSubmit={handleSearch} className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={cityInput}
-                  onChange={(e) => setCityInput(e.target.value)}
-                  placeholder="e.g. New Delhi, London, Los Angeles"
-                  className="w-full px-3 py-2 text-sm bg-white border border-border rounded-lg focus:border-forest focus:ring-1 focus:ring-forest outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={searching}
-                className="px-4 py-2 bg-forest hover:bg-forest-light text-white text-sm font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <Search className="w-4 h-4" />
-                <span>{searching ? 'Finding...' : 'Find'}</span>
-              </button>
-            </form>
-
-            {searchError && (
-              <p className="text-xs text-terracotta-alert mt-1.5 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5" /> {searchError}
-              </p>
-            )}
-
-            {searchResults.length > 0 && (
-              <ul className="mt-2 border border-border rounded-lg divide-y divide-border bg-white overflow-hidden shadow-sm">
-                {searchResults.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectCity(r)}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-sage-mint flex items-center justify-between transition-colors"
-                    >
-                      <span className="font-semibold text-gray-800">
-                        {r.name}, <span className="font-normal text-gray-500">{r.admin1 ? `${r.admin1}, ` : ''}{r.country}</span>
-                      </span>
-                      <span className="text-[10px] text-gray-400 font-mono">
-                        {r.latitude.toFixed(2)}°, {r.longitude.toFixed(2)}°
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Household Vulnerabilities */}
-          <div>
-            <label className="block text-xs font-bold text-forest uppercase tracking-wider mb-3">
-              Household Demographics & Health
-            </label>
-            <div className="space-y-2.5">
-              <label className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-canvas cursor-pointer transition-colors">
-                <input
-                  type="checkbox"
-                  checked={hasChildren}
-                  onChange={(e) => setHasChildren(e.target.checked)}
-                  className="w-4 h-4 text-forest rounded border-gray-300 focus:ring-forest"
-                />
-                <div>
-                  <div className="text-sm font-semibold text-gray-800">Children under 12</div>
-                  <div className="text-xs text-gray-500">Tailpipe height breathing zone, developing lung capacity</div>
-                </div>
-              </label>
-
-              <label className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-canvas cursor-pointer transition-colors">
-                <input
-                  type="checkbox"
-                  checked={hasSeniors}
-                  onChange={(e) => setHasSeniors(e.target.checked)}
-                  className="w-4 h-4 text-forest rounded border-gray-300 focus:ring-forest"
-                />
-                <div>
-                  <div className="text-sm font-semibold text-gray-800">Seniors (65+)</div>
-                  <div className="text-xs text-gray-500">Elevated cardiovascular strain during peak smog days</div>
-                </div>
-              </label>
-
-              <label className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-canvas cursor-pointer transition-colors">
-                <input
-                  type="checkbox"
-                  checked={hasRespiratorySensitivity}
-                  onChange={(e) => setHasRespiratorySensitivity(e.target.checked)}
-                  className="w-4 h-4 text-forest rounded border-gray-300 focus:ring-forest"
-                />
-                <div>
-                  <div className="text-sm font-semibold text-gray-800">Respiratory / Cardiovascular Condition</div>
-                  <div className="text-xs text-gray-500">Asthma, COPD, allergies, or prior cardiac symptoms</div>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          {/* Primary Commute */}
-          <div>
-            <label className="block text-xs font-bold text-forest uppercase tracking-wider mb-2">
-              Primary Commute Mode
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'transit', label: 'Metro / Bus' },
-                { id: 'car', label: 'Solo Car' },
-                { id: 'carpool', label: 'Carpool' },
-                { id: 'bike', label: 'Cycling' },
-                { id: 'walk', label: 'Walking' },
-                { id: 'ev', label: 'Electric EV' },
-              ].map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setPrimaryCommute(mode.id as CommuteMode)}
-                  className={`py-2 px-3 text-xs font-medium rounded-lg border text-center transition-all ${
-                    primaryCommute === mode.id
-                      ? 'border-forest bg-sage-mint text-forest font-bold shadow-xs'
-                      : 'border-border bg-white text-gray-600 hover:bg-canvas'
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <CitySearchForm
+            cityInput={cityInput}
+            setCityInput={setCityInput}
+            searching={searching}
+            searchError={searchError}
+            searchResults={searchResults}
+            onSearch={(e) => void handleSearch(e)}
+            onSelectCity={(res) => void handleSelectCity(res)}
+          />
+          <HouseholdPreferencesForm
+            hasChildren={hasChildren}
+            setHasChildren={setHasChildren}
+            hasSeniors={hasSeniors}
+            setHasSeniors={setHasSeniors}
+            hasRespiratorySensitivity={hasRespiratorySensitivity}
+            setHasRespiratorySensitivity={setHasRespiratorySensitivity}
+            primaryCommute={primaryCommute}
+            setPrimaryCommute={setPrimaryCommute}
+          />
         </div>
 
-        {/* Footer */}
         <div className="p-4 border-t border-border bg-canvas flex justify-end gap-3">
           <button
             type="button"
