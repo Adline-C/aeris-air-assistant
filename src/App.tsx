@@ -4,28 +4,20 @@ import { Navbar } from './components/Navbar';
 import { LandingHero } from './components/LandingHero';
 import { DashboardView } from './components/DashboardView';
 import { HouseholdModal } from './components/HouseholdModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Loader2 } from 'lucide-react';
 
-// Lazy-load non-default views
 const DailyPlanView = lazy(() =>
-  import('./components/DailyPlanView').then((module) => ({
-    default: module.DailyPlanView,
-  }))
+  import('./components/DailyPlanView').then((m) => ({ default: m.DailyPlanView }))
 );
 const IndoorGuideView = lazy(() =>
-  import('./components/IndoorGuideView').then((module) => ({
-    default: module.IndoorGuideView,
-  }))
+  import('./components/IndoorGuideView').then((m) => ({ default: m.IndoorGuideView }))
 );
 const ImpactView = lazy(() =>
-  import('./components/ImpactView').then((module) => ({
-    default: module.ImpactView,
-  }))
+  import('./components/ImpactView').then((m) => ({ default: m.ImpactView }))
 );
 const AIAdvisorView = lazy(() =>
-  import('./components/AIAdvisorView').then((module) => ({
-    default: module.AIAdvisorView,
-  }))
+  import('./components/AIAdvisorView').then((m) => ({ default: m.AIAdvisorView }))
 );
 
 export const App: React.FC = () => {
@@ -52,37 +44,31 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-canvas flex flex-col selection:bg-forest selection:text-white">
-      {/* Sticky Single-Row Main App Header */}
       <Navbar currentTab={currentTab} onSelectTab={handleSelectTab} />
 
-      {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Suspense
-          fallback={
-            <div className="flex flex-col items-center justify-center py-20 text-forest">
-              <Loader2 className="w-8 h-8 animate-spin mb-2" />
-              <span className="font-mono text-xs uppercase tracking-wider text-gray-500">
-                Loading Aeris Module...
-              </span>
-            </div>
-          }
-        >
-          {currentTab === 'dashboard' && (
-            <DashboardView onSelectTab={handleSelectTab} />
-          )}
-          {currentTab === 'daily-plan' && <DailyPlanView />}
-          {currentTab === 'indoor-guide' && <IndoorGuideView />}
-          {currentTab === 'impact' && <ImpactView />}
-          {currentTab === 'ai-advisor' && (
-            <AIAdvisorView initialPrompt={advisorInitialPrompt} />
-          )}
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center py-20 text-forest">
+                <Loader2 className="w-8 h-8 animate-spin mb-2" />
+                <span className="font-mono text-xs uppercase tracking-wider text-gray-500">
+                  Loading Aeris Module...
+                </span>
+              </div>
+            }
+          >
+            {currentTab === 'dashboard' && <DashboardView onSelectTab={handleSelectTab} />}
+            {currentTab === 'daily-plan' && <DailyPlanView />}
+            {currentTab === 'indoor-guide' && <IndoorGuideView />}
+            {currentTab === 'impact' && <ImpactView />}
+            {currentTab === 'ai-advisor' && <AIAdvisorView initialPrompt={advisorInitialPrompt} />}
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
-      {/* Location & Household Configuration Modal */}
       <HouseholdModal />
 
-      {/* Persistent Minimal Footer */}
       <footer className="border-t border-border bg-white py-6 mt-12 text-center text-xs text-gray-500">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">

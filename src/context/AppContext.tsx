@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 import { HouseholdProfile, LiveAirData } from '../types';
-import { fetchLiveAirAndWeather } from '../services/openMeteo';
+import { useAirQuality } from '../hooks/useAirQuality';
 
 interface AppContextType {
   household: HouseholdProfile;
@@ -45,66 +45,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [coords, setCoords] = useState<{ lat: number; lon: number; country: string }>(() => {
     try {
       const saved = localStorage.getItem('aeris_current_coords');
-      return saved ? (JSON.parse(saved) as { lat: number; lon: number; country: string }) : DEFAULT_COORDS;
+      return saved
+        ? (JSON.parse(saved) as { lat: number; lon: number; country: string })
+        : DEFAULT_COORDS;
     } catch {
       return DEFAULT_COORDS;
     }
   });
 
-  const [airData, setAirData] = useState<LiveAirData | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
   const [showLanding, setShowLanding] = useState<boolean>(() => {
     return localStorage.getItem('aeris_has_visited') !== 'true';
   });
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
 
-  const setHousehold = (profile: HouseholdProfile) => {
+  // Use custom hook for atmospheric telemetry lifecycle
+  const { airData, loading, error, refreshAirData, loadData } = useAirQuality(
+    coords.lat,
+    coords.lon,
+    household.city,
+    coords.country
+  );
+
+  const setHousehold = useCallback((profile: HouseholdProfile) => {
     setHouseholdState(profile);
     try {
       localStorage.setItem('aeris_household_profile', JSON.stringify(profile));
     } catch (e) {
       console.warn('Storage unavailable', e);
     }
-  };
-
-  const loadData = useCallback(async (lat: number, lon: number, city: string, country = '', force = false) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchLiveAirAndWeather(city, lat, lon, country, force);
-      setAirData(data);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch live atmospheric data.';
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
-  useEffect(() => {
-    void loadData(coords.lat, coords.lon, household.city, coords.country);
-  }, [loadData, coords.lat, coords.lon, coords.country, household.city]);
+  const updateCity = useCallback(
+    async (city: string, lat: number, lon: number, country = '') => {
+      const newCoords = { lat, lon, country };
+      setCoords(newCoords);
+      try {
+        localStorage.setItem('aeris_current_coords', JSON.stringify(newCoords));
+      } catch (e) {
+        console.warn('Storage error', e);
+      }
 
-  const refreshAirData = async (force = true) => {
-    await loadData(coords.lat, coords.lon, household.city, coords.country, force);
-  };
+      setHouseholdState((prev) => {
+        const updated = { ...prev, city };
+        try {
+          localStorage.setItem('aeris_household_profile', JSON.stringify(updated));
+        } catch (err) {
+          console.warn('Storage error', err);
+        }
+        return updated;
+      });
 
-  const updateCity = async (city: string, lat: number, lon: number, country = '') => {
-    const newCoords = { lat, lon, country };
-    setCoords(newCoords);
-    try {
-      localStorage.setItem('aeris_current_coords', JSON.stringify(newCoords));
-    } catch (e) {
-      console.warn('Storage error', e);
-    }
+      await loadData(lat, lon, city, country, true);
+    },
+    [loadData]
+  );
 
-    const updatedProfile = { ...household, city };
-    setHousehold(updatedProfile);
-    await loadData(lat, lon, city, country, true);
-  };
-
-  const handleSetShowLanding = (show: boolean) => {
+  const handleSetShowLanding = useCallback((show: boolean) => {
     setShowLanding(show);
     if (!show) {
       try {
@@ -113,7 +109,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Storage error', e);
       }
     }
-  };
+  }, []);
 
   return (
     <AppContext.Provider

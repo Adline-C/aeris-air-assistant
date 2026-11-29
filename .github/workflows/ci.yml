@@ -1,0 +1,37 @@
+name: Aeris Continuous Integration
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  validate:
+    name: Code Quality & Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Strict Typecheck
+        run: npm run typecheck
+
+      - name: Lint Analysis
+        run: npm run lint
+
+      - name: Vitest Suite
+        run: npm test -- --run
+
+      - name: Production Build
+        run: npm run build
